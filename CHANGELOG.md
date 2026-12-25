@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Downloads for Windows, macOS and Linux.** No need to install Go or build anything.
 - **Works from just the program file.** The first start creates `tkngate.yaml`, and the dashboard is on. On Windows you can double-click it.
 
+### Fixed
+- **Requests to OpenAI, Anthropic and Gemini failed with the example settings,** because `/v1` was added to the address twice.
+
 ### Security
 - **Virtual keys are now required.** Requests without one get `401` instead of being forwarded with the operator's provider key. Set `server.allow_anonymous: true` to restore the old behaviour.
 - **The dashboard page no longer contains the master key.** Enter it on the sign-in screen. `/api/v1/shadow/stream` and `/api/v1/mesh/stats` now require it too.
