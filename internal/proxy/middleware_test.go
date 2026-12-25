@@ -29,6 +29,7 @@ func setupTestEnv(t *testing.T) {
 	}
 
 	config.Cfg = config.Config{}
+	config.Cfg.Server.AllowAnonymous = true // these tests use session IDs, not virtual keys
 	config.Cfg.Budget.GlobalLimitUSD = 999999
 	config.Cfg.Budget.RedThresholdPct = 95
 	config.Cfg.Budget.FallbackModel = "gpt-4o-mini"

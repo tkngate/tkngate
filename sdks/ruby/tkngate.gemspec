@@ -6,7 +6,7 @@ Gem::Specification.new do |spec|
   spec.authors = ["Tkngate"]
   spec.email = ["hello@tkngate.com"]
 
-  spec.summary = "Zero-trust P2P gateway for LLM agents"
+  spec.summary = "Share AI tokens and block agents that go too far"
   spec.description = "Official Ruby middleware SDK for Tkngate. This acts as a transparent interceptor that automatically routes your Faraday traffic through the sidecar and injects the necessary security credentials."
   spec.homepage = "https://github.com/tkngate/tkngate"
   spec.license = "Apache-2.0"

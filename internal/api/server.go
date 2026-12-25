@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -45,13 +46,26 @@ type safePoolNode struct {
 
 // StartTelemetryServer starts the local REST API for telemetry data.
 func StartTelemetryServer(host string, port int) error {
+	addr := fmt.Sprintf("%s:%d", host, port)
+	logging.Logger.Info("Telemetry API starting", "address", addr)
+
+	server := &http.Server{
+		Addr:    addr,
+		Handler: newTelemetryHandler(),
+	}
+
+	return server.ListenAndServe()
+}
+
+// newTelemetryHandler builds the routes for the telemetry API and dashboard.
+func newTelemetryHandler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/api/v1/overview", withCORS(withAuth(handleOverview)))
 	mux.HandleFunc("/api/v1/sessions", withCORS(withAuth(handleSessions)))
 	mux.HandleFunc("/api/v1/audit", withCORS(withAuth(handleAudit)))
 	mux.HandleFunc("/api/v1/pool", withCORS(withAuth(handlePool)))
-	mux.HandleFunc("/api/v1/mesh/stats", withCORS(handleMeshStats))
+	mux.HandleFunc("/api/v1/mesh/stats", withCORS(withAuth(handleMeshStats)))
 	mux.HandleFunc("/api/v1/mesh/reputation", withCORS(withAuth(handleMeshReputation)))
 	mux.HandleFunc("/api/v1/vkeys", withCORS(withAuth(handleVirtualKeys)))
 	mux.HandleFunc("/api/v1/orgs", withCORS(withAuth(handleOrgs)))
@@ -64,7 +78,7 @@ func StartTelemetryServer(host string, port int) error {
 	mux.HandleFunc("/api/v1/config", withCORS(withAuth(handleConfig)))
 	mux.HandleFunc("/api/v1/waf/rules", withCORS(withAuth(handleWafRules)))
 	mux.HandleFunc("/api/v1/fleet/status", withCORS(withAuth(handleFleetStatus)))
-	mux.HandleFunc("/api/v1/shadow/stream", withCORS(handleShadowStream))
+	mux.HandleFunc("/api/v1/shadow/stream", withCORS(withAuth(handleShadowStream)))
 	mux.HandleFunc("/api/v1/billing/export/csv", withCORS(withAuth(handleExportCSV)))
 	mux.HandleFunc("/api/v1/billing/forecast", withCORS(withAuth(handleForecast)))
 	mux.Handle("/metrics", promhttp.Handler())
@@ -93,8 +107,9 @@ func StartTelemetryServer(host string, port int) error {
 			// Clean and normalize the requested path
 			cleanPath := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(r.URL.Path)), "/")
 
-			// Helper function to serve index.html with the injected fetch interceptor
-			serveInjectedIndex := func() {
+			// Serves index.html. This page is public, so it must never contain
+			// secrets: the dashboard asks the user for the master key instead.
+			serveIndex := func() {
 				// Fallback order: host disk (dev mode) -> embedded subFS
 				htmlBytes, err := os.ReadFile("internal/api/ui/dist/index.html")
 				if err != nil || len(htmlBytes) == 0 {
@@ -105,37 +120,20 @@ func StartTelemetryServer(host string, port int) error {
 					}
 					defer f.Close()
 
-					buf := make([]byte, 10240)
-					n, _ := f.Read(buf)
-					htmlBytes = buf[:n]
-				}
-
-				htmlStr := string(htmlBytes)
-				masterKey := os.Getenv("TKNGATE_MASTER_KEY")
-
-				if masterKey != "" {
-					script := `<script>
-						const originalFetch = window.fetch;
-						window.fetch = function() {
-							let args = Array.prototype.slice.call(arguments);
-							if (args.length > 0 && typeof args[0] === 'string' && args[0].startsWith('/api/')) {
-								if (args.length === 1) args.push({});
-								if (!args[1].headers) args[1].headers = {};
-								args[1].headers['Authorization'] = 'Bearer ` + masterKey + `';
-							}
-							return originalFetch.apply(this, args);
-						};
-					</script>`
-					htmlStr = strings.Replace(htmlStr, "<head>", "<head>"+script, 1)
+					htmlBytes, err = io.ReadAll(f)
+					if err != nil {
+						http.Error(w, "index.html could not be read", http.StatusInternalServerError)
+						return
+					}
 				}
 
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-				w.Write([]byte(htmlStr))
+				w.Write(htmlBytes)
 			}
 
 			if cleanPath == "" || cleanPath == "." || cleanPath == "index.html" {
-				serveInjectedIndex()
+				serveIndex()
 				return
 			}
 
@@ -176,19 +174,11 @@ func StartTelemetryServer(host string, port int) error {
 			}
 
 			// SPA fallback: any non-asset route serves index.html
-			serveInjectedIndex()
+			serveIndex()
 		})
 	}
 
-	addr := fmt.Sprintf("%s:%d", host, port)
-	logging.Logger.Info("Telemetry API starting", "address", addr)
-
-	server := &http.Server{
-		Addr:    addr,
-		Handler: mux,
-	}
-
-	return server.ListenAndServe()
+	return mux
 }
 
 // withAuth enforces bearer-token authentication using TKNGATE_MASTER_KEY.
@@ -415,7 +405,7 @@ func handleMeshStats(w http.ResponseWriter, r *http.Request) {
 		health = "DEGRADED"
 	}
 
-	var p2pPeerID string = "12D3KooWSFb75Q17HkP8x" // Fallback ID
+	var p2pPeerID string
 	var p2pConnectedPeers int = 0
 	p2pEnabled := false
 
@@ -425,9 +415,8 @@ func handleMeshStats(w http.ResponseWriter, r *http.Request) {
 		p2pConnectedPeers = len(p2p.GlobalHost.Network().Peers())
 	}
 	
-	// If the database has seeded reputation data and we have zero peers (e.g. running in standalone demo)
-	// we will simulate the peer count based on the reputation table size so the UI looks active.
-	if p2pConnectedPeers == 0 && mesh.GlobalReputation != nil {
+	// Demo mode only: show a made-up peer count so the page has something to display.
+	if config.Cfg.Cluster.NodeID == "demo-node-1" && p2pConnectedPeers == 0 && mesh.GlobalReputation != nil {
 		reps := mesh.GlobalReputation.GetAllReputations()
 		if len(reps) > 0 {
 			p2pEnabled = true

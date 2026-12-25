@@ -1,22 +1,21 @@
-version: '3.8'
-
 services:
   tkngate:
     build: .
     ports:
-      - "7477:7477"   # Proxy port
-      - "8081:8081"   # Telemetry + Prometheus /metrics
+      - "127.0.0.1:7477:7477" # proxy
+      - "127.0.0.1:7478:7478" # dashboard
     volumes:
       - ./tkngate.yaml:/app/tkngate.yaml
     environment:
       - TKNGATE_MASTER_KEY=${TKNGATE_MASTER_KEY}
+      # Listen on all interfaces inside the container, so the ports above work
+      - TKNGATE_SERVER_HOST=0.0.0.0
+      - TKNGATE_TELEMETRY_HOST=0.0.0.0
     depends_on:
       - redis
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes

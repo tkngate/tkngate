@@ -17,6 +17,8 @@ import (
 	"tkngate/internal/logging"
 	"tkngate/internal/mesh"
 	"tkngate/internal/pool"
+	"tkngate/internal/tokenizer"
+	"tkngate/internal/waf"
 	"tkngate/internal/zkp"
 
 	"github.com/consensys/gnark-crypto/ecc"
@@ -49,7 +51,7 @@ func InitProtocols() error {
 	}
 
 	GlobalHost.SetStreamHandler(PingProtocol, handlePingStream)
-	GlobalHost.SetStreamHandler(RouteProtocol, handleRouteStream)
+	GlobalHost.SetStreamHandler(RouteProtocol, routeStreamHandler(GlobalIdentity))
 
 	return nil
 }
@@ -84,7 +86,35 @@ func isAllowedProvider(provider string) bool {
 	return false
 }
 
-func handleRouteStream(s network.Stream) {
+// routeStreamHandler serves prompts from peers using keys donated on this node.
+func routeStreamHandler(identity *Identity) network.StreamHandler {
+	return func(s network.Stream) { handleRouteStream(identity, s) }
+}
+
+// providerBaseURLs are used when tkngate.yaml does not set a base_url.
+var providerBaseURLs = map[string]string{
+	"openai":    "https://api.openai.com/v1",
+	"anthropic": "https://api.anthropic.com/v1",
+	"deepseek":  "https://api.deepseek.com/v1",
+	"mistral":   "https://api.mistral.ai/v1",
+	"kimi":      "https://api.moonshot.cn/v1",
+	"groq":      "https://api.groq.com/openai/v1",
+	"ollama":    "http://127.0.0.1:11434/v1",
+}
+
+// chatURL returns the endpoint that serves chat requests for a provider.
+func chatURL(provider, baseURL string) string {
+	if baseURL == "" {
+		baseURL = providerBaseURLs[provider]
+	}
+	baseURL = strings.TrimSuffix(baseURL, "/")
+	if provider == "anthropic" {
+		return baseURL + "/messages"
+	}
+	return baseURL + "/chat/completions"
+}
+
+func handleRouteStream(identity *Identity, s network.Stream) {
 	defer s.Close()
 
 	// Security: Set stream deadline to prevent slowloris / connection exhaustion
@@ -116,61 +146,59 @@ func handleRouteStream(s network.Stream) {
 		}
 	}
 
-	// 2. ZKP Verification & DRR Key Selection
-	var dynamicKey string
-	var err error
-	
-	if pool.GlobalDRR != nil {
-		var nonce *big.Int
-		if len(req.ZkpNonce) > 0 {
-			nonce = new(big.Int).SetBytes(req.ZkpNonce)
-		} else {
-			nonce = big.NewInt(0)
-		}
-		
-		var grothProof groth16.Proof
-		if len(req.ZkpProof) > 0 {
-			grothProof = groth16.NewProof(ecc.BN254)
-			_, _ = grothProof.ReadFrom(bytes.NewReader(req.ZkpProof))
-		}
-
-		dynamicKey, err = pool.GlobalDRR.VerifyAndRoute(req.Provider, remotePeerID, req.EstimatedTokens, grothProof, nonce)
-	}
-
-	if err != nil || dynamicKey == "" {
-		sendRouteError(s, fmt.Sprintf("failed to get route key: %v", err))
-		return
-	}
-
-	// 3. Make the upstream HTTP request
-	providerCfg, ok := config.Cfg.Providers[req.Provider]
-	if !ok {
-		sendRouteError(s, fmt.Sprintf("unsupported provider: %s", req.Provider))
-		return
-	}
-
-	baseURL := strings.TrimSuffix(providerCfg.BaseURL, "/")
-	// Decrypt payload using E2EE
+	// 2. Decrypt the prompt
 	remotePubKey := s.Conn().RemotePublicKey()
-	
-	if GlobalIdentity == nil || remotePubKey == nil {
+	if identity == nil || remotePubKey == nil {
 		sendRouteError(s, "e2ee crypto missing")
 		return
 	}
-	
-	aesKey, err := DeriveSharedSecret(GlobalIdentity.PrivKey, remotePubKey)
+
+	aesKey, err := DeriveSharedSecret(identity.PrivKey, remotePubKey)
 	if err != nil {
 		sendRouteError(s, fmt.Sprintf("e2ee derivation failed: %v", err))
 		return
 	}
-	
+
 	plaintextPrompt, err := DecryptPayload(aesKey, req.EncryptedPrompt)
 	if err != nil {
 		sendRouteError(s, fmt.Sprintf("e2ee decryption failed: %v", err))
 		return
 	}
 
-	targetURL := baseURL + "/chat/completions"
+	// 3. Apply this node's own blocking rules before spending a donated key
+	if err := waf.DetectJailbreak(plaintextPrompt); err != nil {
+		logging.Logger.Warn("Blocked a prompt from a peer", "peer", remotePeerID, "reason", err)
+		if mesh.GlobalReputation != nil {
+			mesh.GlobalReputation.Slash(remotePeerID, "blocked prompt")
+		}
+		sendRouteError(s, "prompt blocked by this node's rules")
+		return
+	}
+
+	// 4. Pick a donated key. Count the tokens here: the peer's own estimate
+	// cannot be trusted, since a low or negative value would dodge the limit.
+	if pool.GlobalDRR == nil {
+		sendRouteError(s, "this node is not sharing keys")
+		return
+	}
+	counter, _ := tokenizer.NewCounter()
+	estimatedTokens := counter.Count(string(plaintextPrompt), req.Model)
+
+	nonce := new(big.Int).SetBytes(req.ZkpNonce)
+	var grothProof groth16.Proof
+	if len(req.ZkpProof) > 0 {
+		grothProof = groth16.NewProof(ecc.BN254)
+		_, _ = grothProof.ReadFrom(bytes.NewReader(req.ZkpProof))
+	}
+
+	donated, err := pool.GlobalDRR.VerifyAndRoute(req.Provider, remotePeerID, estimatedTokens, grothProof, nonce)
+	if err != nil {
+		sendRouteError(s, fmt.Sprintf("failed to get route key: %v", err))
+		return
+	}
+
+	// 5. Make the upstream HTTP request
+	targetURL := chatURL(req.Provider, config.Cfg.Providers[req.Provider].BaseURL)
 
 	httpReq, err := http.NewRequest("POST", targetURL, bytes.NewReader(plaintextPrompt))
 	if err != nil {
@@ -180,10 +208,10 @@ func handleRouteStream(s network.Stream) {
 
 	httpReq.Header.Set("Content-Type", "application/json")
 	if req.Provider == "anthropic" {
-		httpReq.Header.Set("x-api-key", dynamicKey)
+		httpReq.Header.Set("x-api-key", donated.Key)
 		httpReq.Header.Set("anthropic-version", "2023-06-01")
 	} else {
-		httpReq.Header.Set("Authorization", "Bearer "+dynamicKey)
+		httpReq.Header.Set("Authorization", "Bearer "+donated.Key)
 	}
 
 	client := &http.Client{Timeout: 60 * time.Second}
@@ -211,9 +239,19 @@ func handleRouteStream(s network.Stream) {
 		Usage struct {
 			PromptTokens     int `json:"prompt_tokens"`
 			CompletionTokens int `json:"completion_tokens"`
+			InputTokens      int `json:"input_tokens"`  // Anthropic
+			OutputTokens     int `json:"output_tokens"` // Anthropic
 		} `json:"usage"`
 	}
 	_ = json.Unmarshal(bodyBytes, &genericResp)
+	inputTokens := genericResp.Usage.PromptTokens + genericResp.Usage.InputTokens
+	outputTokens := genericResp.Usage.CompletionTokens + genericResp.Usage.OutputTokens
+	if inputTokens+outputTokens == 0 { // e.g. a streamed reply without usage data
+		inputTokens = estimatedTokens
+		outputTokens = counter.Count(string(bodyBytes), req.Model)
+	}
+	// The prompt estimate was charged when the key was picked; add the rest.
+	pool.GlobalDRR.ChargeExtra(donated.NodeID, remotePeerID, inputTokens+outputTokens-estimatedTokens)
 
 	encryptedBody, err := EncryptPayload(aesKey, bodyBytes)
 	if err != nil {
@@ -225,8 +263,8 @@ func handleRouteStream(s network.Stream) {
 		Success:            true,
 		ErrorMessage:       "",
 		EncryptedResponse:  encryptedBody,
-		InputTokensUsed:    genericResp.Usage.PromptTokens,
-		OutputTokensUsed:   genericResp.Usage.CompletionTokens,
+		InputTokensUsed:    inputTokens,
+		OutputTokensUsed:   outputTokens,
 	}
 
 	encoder := json.NewEncoder(s)

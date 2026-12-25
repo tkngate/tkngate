@@ -57,28 +57,27 @@ func (t *proxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	// v1.3.0: VIRTUAL KEY AUTHENTICATION
-	// Clients must provide `Authorization: Bearer tkngate-sk-...`
-	// Director saves the original Auth header to X-Tkngate-Original-Auth before injecting the upstream API key.
-	authHeader := req.Header.Get("X-Tkngate-Original-Auth")
+	// Clients must send a virtual key (tkngate-sk-... or tkngate-cloud-sk-...).
+	// Director moves it to X-Tkngate-Original-Auth before injecting the upstream API key.
+	authHeader := req.Header.Get(headerOriginalAuth)
 	if authHeader == "" {
 		authHeader = req.Header.Get("Authorization")
 	}
 
 	var authenticatedKeyHash string
 	var sessionID string
+	var allowedProviders string
 	var piiFlagged bool
 	var wasFailover bool
 	sessionZone := budget.ZoneGreen
 
-	if strings.HasPrefix(authHeader, "Bearer tkngate-sk-") {
-		virtualKey := strings.TrimPrefix(authHeader, "Bearer ")
-
+	if virtualKey := strings.TrimPrefix(authHeader, "Bearer "); isVirtualKey(virtualKey) {
 		if config.Cfg.Cloud.Enabled {
 			// CLOUD MODE: Call Next.js API for validation
 			cloudRes, err := cloud.ValidateKey(virtualKey)
 			if err != nil || cloudRes == nil {
 				logging.Logger.Error("Request blocked: Cloud Validation Failed", "error", err)
-				return blockRequest("401 Unauthorized: Invalid Tkngate Virtual Key")
+				return blockRequestWithStatus(http.StatusUnauthorized, "401 Unauthorized: Invalid Tkngate Virtual Key")
 			}
 			
 			if !cloudRes.Valid {
@@ -113,17 +112,10 @@ func (t *proxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 						
 						// RBAC Check (v2.0.0)
 						if k.AllowedProviders != "" {
-							allowedList := strings.Split(k.AllowedProviders, ",")
-							isAllowed := false
-							for _, allowed := range allowedList {
-								if strings.TrimSpace(allowed) == provider {
-									isAllowed = true
-									break
-								}
-							}
-							if !isAllowed {
+							allowedProviders = k.AllowedProviders
+							if !providerAllowed(allowedProviders, provider) {
 								logging.Logger.Error("Request blocked by RBAC: Provider not allowed for this key", "key", k.Name, "requested", provider)
-								return blockRequest(fmt.Sprintf("403 Forbidden: RBAC Policy Violation. Key '%s' cannot access provider '%s'", k.Name, provider))
+								return blockRequestWithStatus(http.StatusForbidden, fmt.Sprintf("403 Forbidden: RBAC Policy Violation. Key '%s' cannot access provider '%s'", k.Name, provider))
 							}
 						}
 
@@ -155,7 +147,7 @@ func (t *proxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 			if authenticatedKeyHash == "" {
 				logging.Logger.Error("Request blocked: Invalid Virtual Key provided", "provider", provider)
-				return blockRequest("401 Unauthorized: Invalid Tkngate Virtual Key")
+				return blockRequestWithStatus(http.StatusUnauthorized, "401 Unauthorized: Invalid Tkngate Virtual Key")
 			}
 
 			// Check the Virtual Key budget
@@ -170,9 +162,13 @@ func (t *proxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 				}
 			}
 		}
+	} else if !config.Cfg.Server.AllowAnonymous {
+		logging.Logger.Warn("Request blocked: no virtual key provided", "provider", provider)
+		return blockRequestWithStatus(http.StatusUnauthorized,
+			"401 Unauthorized: a Tkngate virtual key is required. Create one with `tkngate auth generate` and send it as your API key.")
 	} else {
-		// Fallback to legacy Session ID behavior if Virtual Keys are not provided
-		sessionID = req.Header.Get("X-Tkngate-Session-ID")
+		// Anonymous access was explicitly enabled: fall back to client-provided Session IDs.
+		sessionID = req.Header.Get(headerSessionID)
 		if sessionID != "" {
 			sStatus, err := budget.CheckSessionBudget(sessionID)
 			if err != nil {
@@ -192,11 +188,12 @@ func (t *proxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if identifier == "" {
 		identifier = sessionID
 	}
-	if identifier != "" {
-		if !limiter.GlobalManager.Allow(identifier) {
-			logging.Logger.Warn("Request blocked: Rate limit exceeded", "identifier", identifier, "provider", provider)
-			return blockRequest(fmt.Sprintf("429 Too Many Requests: Rate limit exceeded for %s", identifier))
-		}
+	if identifier == "" {
+		identifier = "anonymous" // all unidentified callers share one bucket
+	}
+	if !limiter.GlobalManager.Allow(identifier) {
+		logging.Logger.Warn("Request blocked: Rate limit exceeded", "identifier", identifier, "provider", provider)
+		return blockRequest(fmt.Sprintf("429 Too Many Requests: Rate limit exceeded for %s", identifier))
 	}
 
 	// 2. CAPTURE INPUT (For token counting & rewriting)
@@ -319,6 +316,8 @@ func (t *proxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 
+	stripInternalHeaders(req.Header)
+
 	// 3. EXECUTE REQUEST WITH AUTO-RETRY (v0.7.0)
 	maxRetries := 3
 	var res *http.Response
@@ -338,18 +337,15 @@ func (t *proxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 			dynamicKey, err := pool.GlobalDRR.GetNextKey(provider, sessionID, estimatedTokens)
 			if err == nil && dynamicKey != "" {
-				if provider == "anthropic" {
-					req.Header.Set("x-api-key", dynamicKey)
-				} else {
-					req.Header.Set("Authorization", "Bearer "+dynamicKey)
-				}
+				setProviderAuth(req.Header, provider, dynamicKey)
 				if attempt > 0 {
 					logging.Logger.Info("DRR Engine attached new key for retry", "provider", provider, "attempt", attempt+1)
 				} else {
 					logging.Logger.Info("DRR Engine rotated key", "provider", provider)
 				}
-			} else if config.Cfg.P2P.Enabled {
-				// No local keys available! Attempt P2P offloading.
+			} else if config.Cfg.P2P.Enabled && !hasOwnKey(provider) && isChatPath(req.URL.Path) {
+				// No pooled key and no key of our own. Only then hand the prompt to a
+				// peer, because the peer that serves it can read it.
 				p2pResp, p2pErr := p2p.OffloadRequest(req.Context(), provider, reqModel, sessionID, estimatedTokens, inputBody)
 				if p2pErr == nil && p2pResp != nil && p2pResp.Success {
 					mockRes := &http.Response{
@@ -363,6 +359,9 @@ func (t *proxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 						Header:        make(http.Header),
 					}
 					mockRes.Header.Set("Content-Type", "application/json")
+					if bytes.HasPrefix(bytes.TrimSpace(p2pResp.EncryptedResponse), []byte("data:")) {
+						mockRes.Header.Set("Content-Type", "text/event-stream")
+					}
 					res = mockRes
 					roundTripErr = nil
 					atomic.AddInt64(&telemetry.RawPromptsOffloaded, 1)
@@ -412,47 +411,22 @@ func (t *proxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 				fallbackProvider = "deepseek" // Default fallback to deepseek if not configured
 			}
 
-			if provider != fallbackProvider {
+			if canFailOver(provider, fallbackProvider, allowedProviders) {
 				wasFailover = true
 				logging.Logger.Warn("Intercepted severe upstream outage. Engaging Universal API Router Fallback...", "from", provider, "to", fallbackProvider, "status", res.StatusCode)
 
 				// 1. Swap Provider for the next loop iteration (so DRR grabs the new provider's key)
 				provider = fallbackProvider
 
-				// 2. Rewrite HTTP Destination and JSON payload model
-				switch provider {
-				case "anthropic":
-					req.URL.Host = "api.anthropic.com"
-					req.Host = "api.anthropic.com"
-					req.URL.Path = "/v1/messages"
-					inputBody = replaceModel(inputBody, "claude-sonnet-4-20250514")
-					// Anthropic uses x-api-key header instead of Bearer token
-					req.Header.Del("Authorization")
-					if provCfg, ok := config.Cfg.Providers["anthropic"]; ok {
-						req.Header.Set("x-api-key", provCfg.APIKey)
-						req.Header.Set("anthropic-version", "2023-06-01")
-					}
-				case "openai":
-					req.URL.Host = "api.openai.com"
-					req.Host = "api.openai.com"
-					req.URL.Path = "/v1/chat/completions"
-					inputBody = replaceModel(inputBody, "gpt-4o")
-				case "deepseek":
-					req.URL.Host = "api.deepseek.com"
-					req.Host = "api.deepseek.com"
-					req.URL.Path = "/v1/chat/completions"
-					inputBody = replaceModel(inputBody, "deepseek-chat")
-				case "kimi":
-					req.URL.Host = "api.moonshot.cn"
-					req.Host = "api.moonshot.cn"
-					req.URL.Path = "/v1/chat/completions"
-					inputBody = replaceModel(inputBody, "moonshot-v1-8k")
-				case "groq":
-					req.URL.Host = "api.groq.com"
-					req.Host = "api.groq.com"
-					req.URL.Path = "/openai/v1/chat/completions"
-					inputBody = replaceModel(inputBody, "llama3-8b-8192")
-				}
+				// 2. Rewrite destination, model and credentials together, so one
+				// provider's key can never be sent to another provider.
+				target := fallbackTargets[provider]
+				req.URL.Scheme = "https"
+				req.URL.Host = target.host
+				req.Host = target.host
+				req.URL.Path = target.path
+				inputBody = replaceModel(inputBody, target.model)
+				setProviderAuth(req.Header, provider, config.Cfg.Providers[provider].APIKey)
 
 				// Close failing response
 				if res.Body != nil {
@@ -735,17 +709,22 @@ func fireShadowRequest(body []byte, primaryProvider string, shadowProvider strin
 }
 
 func blockRequest(message string) (*http.Response, error) {
+	return blockRequestWithStatus(http.StatusTooManyRequests, message)
+}
+
+// blockRequestWithStatus answers the client directly without contacting an upstream.
+func blockRequestWithStatus(code int, message string) (*http.Response, error) {
 	resp := map[string]string{"error": message}
 	body, _ := json.Marshal(resp)
 	return &http.Response{
-		Status:        "429 Too Many Requests",
-		StatusCode:    429,
+		Status:        fmt.Sprintf("%d %s", code, http.StatusText(code)),
+		StatusCode:    code,
 		Proto:         "HTTP/1.1",
 		ProtoMajor:    1,
 		ProtoMinor:    1,
 		Body:          io.NopCloser(bytes.NewBuffer(body)),
 		ContentLength: int64(len(body)),
-		Header:        make(http.Header),
+		Header:        http.Header{"Content-Type": []string{"application/json"}},
 	}, nil
 }
 

@@ -140,7 +140,10 @@ var serveCmd = &cobra.Command{
 				}
 			}
 
-			spinner.Success("Connected to TKNGATE Global Mesh (P2P)")
+			spinner.Success("P2P token sharing is on")
+			if config.Cfg.Mesh.StrictZKPMode {
+				pterm.Warning.Println("mesh.strict_zkp_mode is on: nodes cannot verify each other's proofs yet, so token sharing between nodes will fail. Turn it off to share.")
+			}
 		} else {
 			pterm.Info.Println("Global P2P Mesh Network disabled")
 		}
@@ -200,6 +203,10 @@ var serveCmd = &cobra.Command{
 		}
 		spinner.Success("Proxy engine ready")
 
+		if config.Cfg.Server.AllowAnonymous {
+			pterm.Warning.Println("server.allow_anonymous is on: anyone who can reach the proxy can spend your provider credits")
+		}
+
 		addr := fmt.Sprintf("%s:%d", config.Cfg.Server.Host, config.Cfg.Server.Port)
 
 		fmt.Println()
@@ -213,7 +220,7 @@ var serveCmd = &cobra.Command{
 			fmt.Printf("%s %s\n", Gold("DASHBOARD ->"), highlight(fmt.Sprintf("http://%s:%d", config.Cfg.Telemetry.Host, config.Cfg.Telemetry.Port)))
 		}
 		fmt.Println()
-		fmt.Println(Gold("■ ENGINE ONLINE. AWAITING SWARM."))
+		fmt.Println(Gold("■ ENGINE ONLINE. READY FOR REQUESTS."))
 
 		logging.Logger.Info("proxy engine online", "address", addr)
 

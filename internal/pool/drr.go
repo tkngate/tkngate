@@ -24,6 +24,12 @@ type DRREngine struct {
 
 var GlobalDRR *DRREngine
 
+// DonatedKey is a decrypted pool key and the pool entry it came from.
+type DonatedKey struct {
+	Key    string
+	NodeID string
+}
+
 func InitDRR() {
 	GlobalDRR = &DRREngine{
 		deficits:     make(map[string]float64),
@@ -36,17 +42,17 @@ func InitDRR() {
 // If StrictZKPMode is enabled in config, this method verifies the
 // zero-knowledge proof before allowing key routing. If disabled,
 // it falls through to the standard GetNextKey.
-func (d *DRREngine) VerifyAndRoute(provider, sessionID string, estimatedTokens int, proof groth16.Proof, nonce *big.Int) (string, error) {
+func (d *DRREngine) VerifyAndRoute(provider, sessionID string, estimatedTokens int, proof groth16.Proof, nonce *big.Int) (DonatedKey, error) {
 	if config.Cfg.Mesh.StrictZKPMode {
 		if zkp.GlobalZKP == nil {
 			telemetry.ZkpFailedTotal.Inc()
 			atomic.AddInt64(&telemetry.RawZkpFailed, 1)
-			return "", fmt.Errorf("ZKP engine not initialized but strict_zkp_mode is enabled")
+			return DonatedKey{}, fmt.Errorf("ZKP engine not initialized but strict_zkp_mode is enabled")
 		}
 		if proof == nil {
 			telemetry.ZkpFailedTotal.Inc()
 			atomic.AddInt64(&telemetry.RawZkpFailed, 1)
-			return "", fmt.Errorf("ZKP: strict mode enabled — proof required but not provided")
+			return DonatedKey{}, fmt.Errorf("ZKP: strict mode enabled — proof required but not provided")
 		}
 		if err := zkp.GlobalZKP.VerifyProof(proof, nonce); err != nil {
 			telemetry.ZkpFailedTotal.Inc()
@@ -55,25 +61,46 @@ func (d *DRREngine) VerifyAndRoute(provider, sessionID string, estimatedTokens i
 			if mesh.GlobalReputation != nil && sessionID != "" {
 				mesh.GlobalReputation.Slash(sessionID, "invalid ZKP proof")
 			}
-			return "", fmt.Errorf("ZKP: proof verification failed for session %s — request blocked", sessionID)
+			return DonatedKey{}, fmt.Errorf("ZKP: proof verification failed for session %s — request blocked", sessionID)
 		}
 		telemetry.ZkpVerifiedTotal.Inc()
 		atomic.AddInt64(&telemetry.RawZkpVerified, 1)
 	}
 
-	return d.GetNextKey(provider, sessionID, estimatedTokens)
+	return d.nextKey(provider, sessionID, estimatedTokens)
 }
 
-// GetNextKey rotates through donated keys for a provider using Deficit Round Robin.
-// Includes the BitTorrent Fairness Engine: blocks free-riders from exceeding the public token bucket quota.
+// ChargeExtra records tokens used beyond the estimate charged by nextKey, so
+// that replies count towards the donor's limit as well as prompts.
+func (d *DRREngine) ChargeExtra(nodeID, sessionID string, tokens int) {
+	if tokens <= 0 || budget.GlobalLedger == nil {
+		return
+	}
+	budget.GlobalLedger.DecrementPoolQuota(nodeID, tokens)
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if sessionID != "" {
+		d.sessionUsage[sessionID] += tokens
+	}
+}
+
+// GetNextKey returns the next usable donated key for a provider.
 func (d *DRREngine) GetNextKey(provider string, sessionID string, estimatedTokens int) (string, error) {
+	donated, err := d.nextKey(provider, sessionID, estimatedTokens)
+	return donated.Key, err
+}
+
+// nextKey rotates through donated keys for a provider using Deficit Round Robin.
+// Includes the BitTorrent Fairness Engine: blocks free-riders from exceeding the public token bucket quota.
+func (d *DRREngine) nextKey(provider string, sessionID string, estimatedTokens int) (DonatedKey, error) {
 	if budget.GlobalLedger == nil {
-		return "", fmt.Errorf("ledger not initialized")
+		return DonatedKey{}, fmt.Errorf("ledger not initialized")
 	}
 
 	nodes, err := budget.GlobalLedger.GetPoolNodes(provider)
 	if err != nil || len(nodes) == 0 {
-		return "", fmt.Errorf("no keys in pool")
+		return DonatedKey{}, fmt.Errorf("no keys in pool")
 	}
 
 	d.mu.Lock()
@@ -81,18 +108,18 @@ func (d *DRREngine) GetNextKey(provider string, sessionID string, estimatedToken
 
 	// 1. BitTorrent Fairness Engine (Free-Rider Limit)
 	if d.sessionUsage[sessionID] > config.Cfg.Mesh.FreeRiderLimit {
-		return "", fmt.Errorf("Fairness Engine: Token bucket exhausted for free-rider session %s. Please donate keys to increase your priority limit", sessionID)
+		return DonatedKey{}, fmt.Errorf("Fairness Engine: Token bucket exhausted for free-rider session %s. Please donate keys to increase your priority limit", sessionID)
 	}
 
 	// 2. Mesh Reputation System (v1.6.0)
 	if mesh.GlobalReputation != nil {
 		if mesh.GlobalReputation.IsBlacklisted(sessionID) {
-			return "", fmt.Errorf("node %s is blacklisted from the mesh due to fraud", sessionID)
+			return DonatedKey{}, fmt.Errorf("node %s is blacklisted from the mesh due to fraud", sessionID)
 		}
 
 		tier := mesh.GlobalReputation.GetTier(sessionID)
 		if tier == mesh.TierUntrusted {
-			return "", fmt.Errorf("node %s is untrusted", sessionID)
+			return DonatedKey{}, fmt.Errorf("node %s is untrusted", sessionID)
 		}
 	}
 
@@ -137,11 +164,11 @@ func (d *DRREngine) GetNextKey(provider string, sessionID string, estimatedToken
 				d.sessionUsage[sessionID] += estimatedTokens
 			}
 
-			return plaintextKey, nil
+			return DonatedKey{Key: plaintextKey, NodeID: node.NodeID}, nil
 		}
 		idx = d.currentIndex[provider]
 	}
 
-	return "", fmt.Errorf("failed to decrypt any pool keys")
+	return DonatedKey{}, fmt.Errorf("failed to decrypt any pool keys")
 }
 

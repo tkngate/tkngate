@@ -1,31 +1,21 @@
-# tkngate Use Cases
+# What people use it for
 
-While `tkngate` acts as a standard reverse proxy, its specialized feature set solves several massive pain points in modern LLM development. 
+## Sharing spare tokens
 
-Here are the primary use cases for deploying `tkngate`:
+You have API credit you won't use this month, and someone else has none. Donate a key with a token limit, and other people running TknGate can use it without seeing the key. See [token sharing](./token-sharing.md).
 
----
+## Stopping a runaway agent
 
-## 1. Taming Autonomous Agents (The "Devin" Problem)
-**The Problem:** You are building an autonomous coding agent (like Devin, AutoGPT, or a custom LangChain bot). The agent gets confused, enters an infinite thought loop, and rapidly sends thousands of requests to `gpt-4o`, draining $500 from your OpenAI account while you sleep.
+An agent gets stuck in a loop at 2 a.m. and sends thousands of requests. If its key has a $5 budget, it gets switched to a cheaper model at $3.50 and blocked at $4.75.
 
-**The tkngate Solution:**
-By routing your agent through `tkngate` and assigning it a `session_id`, you give the agent a strict allowance (e.g., $5.00). 
-- If the agent starts looping, it will eventually hit the Amber zone ($3.50), at which point `tkngate` forces it to use a cheaper model.
-- If it hits $4.95, the Circuit Breaker trips, physically severing the connection and stopping the financial bleed instantly.
+## Keeping your real key away from agents
 
----
+If a web page or document tricks your agent into printing its API key, the attacker gets a virtual key with a small budget that you can cancel, not your real one.
 
-## 2. Dynamic Codebase Context Pruning (The Token Maxxer Problem)
-**The Problem:** You are using AI-assisted coding tools (like Cursor, Aider, or custom RAG pipelines) that dump entire code files into the prompt. A massive chunk of those tokens are wasted on docstrings, inline comments, or internal function logic that the LLM doesn't actually need to see to answer your high-level architectural question.
+## Using several keys as one
 
-**The tkngate Solution:**
-The AST Context Compressor intercepts these massive payloads. It parses the code blocks, surgically removes the comments, and hollows out the function bodies (leaving only the signatures). You get the exact same quality of answer from the LLM, but you pay a fraction of the cost per request.
+Donate a few of your own keys, and TknGate takes turns between them. If one is rate-limited, it tries the next.
 
----
+## Sending less code
 
-## 3. Evading Strict Rate Limits (The API Quota Problem)
-**The Problem:** Your startup is scaling fast, or you are running a massive batch-processing job over the weekend. You continually hit OpenAI's strict `Tokens Per Minute (TPM)` or `Requests Per Minute (RPM)` rate limits, causing your application to stall and throw 429 errors.
-
-**The tkngate Solution:**
-You gather 5 different OpenAI API keys (perhaps from different team members or tier-1 accounts) and "donate" them to the `tkngate` local pool. The Deficit Round Robin (DRR) engine automatically load-balances your single application's traffic across all 5 keys seamlessly, effectively multiplying your rate limit by 5x without having to change any application code.
+Coding tools often send whole files. Trimming removes comments and function bodies from long prompts, so you pay for fewer tokens. Turn it off if your agent needs to see the full code.

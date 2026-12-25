@@ -1,23 +1,19 @@
 apiVersion: v2
 name: tkngate
-description: >
-  The Zero-Trust Kubernetes Sidecar for Enterprise AI Agent Credentials.
-  Deploys TknGate as a standalone service or a sidecar container that isolates
-  LLM provider credentials in-memory inside your private VPC.
+description: Share AI tokens and block agents that go too far
 type: application
-version: 0.1.4
+version: 0.1.5
 appVersion: "v2.8.1"
 keywords:
   - ai
   - llm
   - kubernetes
   - sidecar
-  - zero-trust
   - security
   - proxy
   - openai
   - anthropic
-  - enterprise
+  - token-sharing
 home: https://github.com/tkngate/tkngate
 sources:
   - https://github.com/tkngate/tkngate

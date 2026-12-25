@@ -1,30 +1,32 @@
-# Budget System & Traffic Lights
+# Budgets
 
-Tkngate's budget system prevents runaway API spend using a real-time **Traffic Light** model.
+TknGate adds up what each request costs and blocks agents that spend too much.
 
-## Traffic Light Zones
+| Zone | When | What happens |
+|---|---|---|
+| Green | Under 70% of the budget | Requests go through |
+| Amber | 70% or more | The key is switched to `fallback_model` |
+| Red | 95% or more | New requests are blocked with `429` |
 
-| Zone     | Condition                       | Behaviour                                      |
-|----------|----------------------------------|------------------------------------------------|
-| 🟢 GREEN  | Spend < Amber threshold         | All requests pass through normally             |
-| 🟡 AMBER  | Spend ≥ 70% of global limit     | Requests pass but warnings are logged          |
-| 🔴 RED    | Spend ≥ 95% of global limit     | Non-essential requests blocked (HTTP 429)       |
-
-## Configuration
+These zones apply to each virtual key. Your total budget (`global_limit_usd`) only warns in amber, and blocks everyone in red.
 
 ```yaml
 budget:
-  global_limit_usd: 50.00       # Total monthly cap
-  max_session_cost_usd: 5.00    # Per-session cap
-  amber_threshold_pct: 70       # Warn at 70%
-  red_threshold_pct: 95         # Block at 95%
-  reset_interval: "monthly"
+  global_limit_usd: 50.00       # everything added together
+  max_session_cost_usd: 5.00    # each session, when keys are not required
+  fallback_model: "gpt-4o-mini"
+  amber_threshold_pct: 70
+  red_threshold_pct: 95
 ```
 
-## Session-Level Budgets
+Set `fallback_model` to a model your provider offers. The default only works with OpenAI.
 
-Each unique `X-Session-ID` header gets its own budget envelope. When a session exceeds its `max_session_cost_usd`, only that session is throttled — other sessions continue operating normally.
+## Good to know
 
-## Cost Estimation
+- Budgets don't reset by themselves yet. `tkngate budget reset` clears the total and all sessions. Virtual keys keep their own totals, so make a new key when one runs out.
+- Budgets stop the next request. A streamed reply that has already started is allowed to finish.
+- Costs are estimates from a built-in price list, so they won't match your bill exactly.
 
-Token counts are estimated using a tiktoken-compatible counter. Cost is calculated per-provider using the pricing table in `internal/tokenizer/counter.go`, which includes rates for OpenAI, Anthropic, DeepSeek, Kimi, and Groq.
+## Alerts
+
+TknGate can send a Slack message, webhook or email when a budget turns amber or red. Set this up under `alerts` in `tkngate.yaml`.

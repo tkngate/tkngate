@@ -1,18 +1,14 @@
-# Tkngate Polyglot SDKs
+# SDKs
 
-Tkngate provides lightweight, zero-dependency middleware SDKs for almost every major programming language. 
+You can use TknGate with any SDK that lets you change the base URL. These small helpers do it for you.
 
-Because Tkngate is a zero-trust sidecar, these SDKs do not replace your existing LLM libraries (like the official OpenAI or Anthropic clients). Instead, they act as transparent interceptors that automatically route your traffic through the sidecar and inject the necessary security credentials (`Authorization: Bearer tkngate-sk-...`) and routing headers.
+They work with the OpenAI and Anthropic libraries you already use: they point them at TknGate and send your virtual key.
 
-## Multi-Provider Routing
+## Choose a provider
 
-Tkngate seamlessly supports 8 distinct LLM providers:
-**OpenAI, Anthropic, DeepSeek, Mistral, Kimi, Groq, Ollama, and Gemini**.
+The provider is the first part of the URL, for example `http://localhost:7477/deepseek/v1`. You can use `openai`, `anthropic`, `deepseek`, `mistral`, `kimi`, `groq`, `ollama` or `gemini`.
 
-You can dynamically target any of these providers using the same official SDK (e.g., the standard OpenAI library) simply by changing the `provider` argument in our wrappers!
-
-
-## Supported Languages
+## Languages
 
 ### Node.js / TypeScript
 **Installation:**
@@ -23,9 +19,9 @@ npm install tkngate
 ```javascript
 const { wrapConfig, wrapAnthropicConfig } = require('tkngate');
 
-// OpenAI (or DeepSeek/Groq via the OpenAI client)
+// OpenAI client, sending to DeepSeek
 const openai = new OpenAI(wrapConfig(
-  {}, null, "http://localhost:7477/v1", { provider: "deepseek" }
+  {}, null, "http://localhost:7477/deepseek/v1"
 ));
 
 // Anthropic

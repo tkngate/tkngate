@@ -1,6 +1,6 @@
 # tkngate
 
-The official Node.js SDK for [Tkngate](https://github.com/tkngate/tkngate) - The zero-trust P2P gateway for LLMs.
+The official Node.js SDK for [Tkngate](https://github.com/tkngate/tkngate). Share AI tokens and block agents that go too far.
 
 Tkngate allows you to route your LLM requests through a local or distributed proxy to enforce budgets, RBAC, WAF rules, and semantic caching, all while maintaining perfect compatibility with official SDKs.
 
