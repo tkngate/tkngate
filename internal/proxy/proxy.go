@@ -21,7 +21,7 @@ func NewProxy() (*httputil.ReverseProxy, error) {
 		return nil, fmt.Errorf("failed to initialize token counter: %w", err)
 	}
 
-	baseTransport := &http.Transport{
+	var baseTransport http.RoundTripper = &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		// Keep a larger idle pool for upstream providers to reduce churn under
 		// concurrent requests while still bounding resource usage.
