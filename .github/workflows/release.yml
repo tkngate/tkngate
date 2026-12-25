@@ -49,6 +49,7 @@ jobs:
     needs: build
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: windows-latest, file: tkngate-windows-x64.zip, binary: tkngate.exe }
@@ -64,7 +65,10 @@ jobs:
           name: ${{ matrix.file }}
       - run: |
           mkdir unpacked
-          case "$FILE" in *.zip) unzip -q "$FILE" -d unpacked ;; *) tar -xzf "$FILE" -C unpacked ;; esac
+          case "$FILE" in
+            *.zip) pwsh -Command "Expand-Archive $FILE unpacked" ;;
+            *) tar -xzf "$FILE" -C unpacked ;;
+          esac
           bash scripts/smoke-test.sh "unpacked/tkngate/$BINARY"
         env:
           FILE: ${{ matrix.file }}
