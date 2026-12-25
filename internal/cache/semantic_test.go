@@ -2,6 +2,7 @@ package cache
 
 import (
 	"testing"
+	"time"
 	"tkngate/internal/logging"
 )
 
@@ -86,6 +87,7 @@ func TestInMemoryCache_Eviction(t *testing.T) {
 	resp := []byte(`{"ok":true}`)
 
 	GlobalCache.Put(p1, resp, 200, 0.01)
+	time.Sleep(20 * time.Millisecond) // the Windows clock can be too coarse to order p1 and p2
 	GlobalCache.Put(p2, resp, 200, 0.01)
 	GlobalCache.Put(p3, resp, 200, 0.01) // This should evict p1
 

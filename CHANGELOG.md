@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- **Virtual keys are now required.** Requests without one get `401` instead of being forwarded with the operator's provider key. Set `server.allow_anonymous: true` to restore the old behaviour.
+- **The dashboard page no longer contains the master key.** Enter it on the sign-in screen. `/api/v1/shadow/stream` and `/api/v1/mesh/stats` now require it too.
+- **Failover no longer sends one provider's API key to another.** It only runs when a key for the fallback provider is available and the virtual key may use that provider.
+- **Cloud keys (`tkngate-cloud-sk-`) are now validated** instead of being treated as anonymous.
+- **Prompts are only offloaded to P2P peers when you have no key of your own** for the provider.
+- Virtual keys and session names are no longer forwarded to upstream providers.
+
+### Changed
+- **Token sharing counts replies.** Donation limits now cover the reply as well as the prompt, are measured by the donor instead of trusting the borrower, and work without setting `base_url`.
+- **Donors check shared prompts** against their own blocklist before spending tokens.
+- The dashboard no longer shows a made-up number of connected peers outside demo mode.
+- README, docs and CLI text rewritten in plain language.
+- Invalid keys return `401` and provider restrictions return `403`; both used to return `429`, which made SDKs retry.
+
 ## [v2.8.3] - Cost Tracking & Budget Management
 
 ### Added
@@ -29,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v2.8.0] - The Zero-Trust Kubernetes Sidecar
 
 ### Added
-- **Enterprise Pivot**: Transitioned primary positioning to a Zero-Trust Kubernetes Sidecar for LLM Agents.
+- **Pivot**: Transitioned primary positioning to a Zero-Trust Kubernetes Sidecar for LLM Agents.
 - **Production Helm Chart**: Added `charts/tkngate` for seamless integration into enterprise Kubernetes infrastructure.
 - **Secure Dashboard Authentication**: Implemented a secure HTML injection interceptor so the local React telemetry dashboard authenticates effortlessly against the strict Zero-Trust API without needing a manual login screen.
 
@@ -48,7 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Compressor Middleware**: Integrated an AST compressor pipeline into the proxy engine (`internal/compressor/python.go`) to automatically prune code tokens on the fly before they hit upstream LLM APIs.
 
 
-## [v2.6.0] - Fleet Orchestration & Enterprise Readiness
+## [v2.6.0] - Fleet Orchestration & Readiness
 
 ### Added
 - **Cluster Mode**: Tkngate can now be deployed as a highly-available, coordinated fleet of proxy nodes rather than just standalone instances.
@@ -156,7 +173,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Startup Crash**: Fixed a nil pointer dereference in the logging engine during WAF initialization if telemetry was disabled.
 
-## [v1.9.0] - Enterprise SDKs & Critical Stability Fixes
+## [v1.9.0] - SDKs & Critical Stability Fixes
 ### Added
 - **Official SDK Wrappers**: Zero-friction drop-in SDK wrappers for Python (`tkngate`) and Node.js (`tkngate`). 
 - **Tests**: Introduced `httptest` unit tests for core proxy middleware to guarantee failovers and limits under load.
@@ -168,7 +185,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Fairness Engine Configuration**: The Deficit Round Robin free-rider limit is no longer hardcoded at 10,000 tokens. It is now configurable via `tkngate.yaml`.
-- **Wedge Pitch**: Updated project documentation to emphasize the Enterprise Budget Firewall and Semantic Caching capabilities over the P2P Mesh.
+- **Wedge Pitch**: Updated project documentation to emphasize the Budget Firewall and Semantic Caching capabilities over the P2P Mesh.
 
 ## [v1.8.0] - Branding & Assets 
 ### Added
@@ -177,7 +194,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **WAF Regex Order Issue**: Resolved a non-deterministic map iteration bug in the `RedactPII` WAF engine that misclassified JSON Web Tokens (JWT) as generic environment secrets.
 - **Telemetry Auth Mismatch**: Aligned the local dashboard telemetry endpoints to strictly expect a 32-character `TKNGATE_MASTER_KEY` Bearer token.
 
-## [v1.7.0] - Enterprise Observability & Launch Readiness
+## [v1.7.0] - Observability & Launch Readiness
 ### Added
 - **Prometheus Metrics**: Native `/metrics` endpoint exposing `tkngate_requests_total`, `tkngate_tokens_consumed_total`, `tkngate_cache_hits_total`, and `tkngate_waf_intercepts_total` for Grafana/Datadog integration.
 - **Dockerfile**: Multi-stage production container image (Alpine-based, under 25MB).
@@ -205,12 +222,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Redis Engine Integration**: Swapped local LRU cache for a distributed Redis-backed cache for horizontal scalability.
 - **Fleet-Wide Telemetry**: Centralized hits, misses, and savings metrics via atomic Redis counters.
 
-## [v1.3.0] - Enterprise Virtual Keys
+## [v1.3.0] - Virtual Keys
 ### Added
 - **Virtual Auth Layer**: Issued `tkngate-sk-...` virtual keys, shifting from header-based trust to true authentication.
 - **CLI Management**: Added `tkngate auth list` and `tkngate auth revoke`.
 
-## [v1.2.0] - Enterprise Resiliency
+## [v1.2.0] - Resiliency
 ### Added
 - **SSE Streaming Support**: Native Server-Sent Events interception with real-time chunk token counting and mid-stream budget cutoffs.
 - **Enhanced PII/DLP Engine**: Added typed redaction markers (`[REDACTED_EMAIL]`, `[REDACTED_AWS_KEY]`) for Emails, Phones, AWS Keys, GitHub Tokens, JWTs, and Private Keys.
@@ -223,11 +240,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [v1.1.0] - Shadow Mode & 2026 Models
 ### Added
-- Enterprise Shadow Mode: Traffic mirroring for evaluating alternative models risk-free.
+- Shadow Mode: Traffic mirroring for evaluating alternative models risk-free.
 - Sync with latest 2026 AI models (`gpt-6o`, `gpt-5.5-turbo`, `claude-4.8-opus`, `deepseek-chat-v3`).
 - Security hardening and Denial of Service (DoS) protection patches.
 
-## [v1.0.0] - Enterprise Core
+## [v1.0.0] - Core
 ### Added
 - Zero-Knowledge Security: `TKNGATE_MASTER_KEY` environment variable enforcement.
 - BitTorrent-style Fairness Engine: Deficit Round Robin limits for free-riders.

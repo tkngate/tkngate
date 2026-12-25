@@ -88,26 +88,13 @@ func Director(req *http.Request) {
 
 	req.Host = req.URL.Host
 
-	// Save original auth header before overwriting so middleware can extract the virtual key
-	originalAuth := req.Header.Get("Authorization")
-	if originalAuth != "" {
-		req.Header.Set("X-Tkngate-Original-Auth", originalAuth)
+	// Hand the client's virtual key to the middleware, then replace every
+	// credential on the request with the provider's own key.
+	req.Header.Del(headerOriginalAuth)
+	if key := clientVirtualKey(req.Header); key != "" {
+		req.Header.Set(headerOriginalAuth, "Bearer "+key)
 	}
-
-	// Inject authentication
-	if providerKey == "anthropic" {
-		req.Header.Set("x-api-key", providerCfg.APIKey)
-		req.Header.Set("anthropic-version", "2023-06-01") // typically required
-	} else if providerKey == "gemini" {
-		// Google's OpenAI-compatible endpoint (/v1beta/openai/) uses Bearer auth
-		if strings.Contains(providerCfg.BaseURL, "/openai") {
-			req.Header.Set("Authorization", "Bearer "+providerCfg.APIKey)
-		} else {
-			req.Header.Set("x-goog-api-key", providerCfg.APIKey)
-		}
-	} else {
-		req.Header.Set("Authorization", "Bearer "+providerCfg.APIKey)
-	}
+	setProviderAuth(req.Header, providerKey, providerCfg.APIKey)
 
 	// Tell the middleware which provider we resolved
 	req.Header.Set("X-Tkngate-Provider", providerKey)

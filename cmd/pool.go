@@ -135,7 +135,7 @@ var poolStatusCmd = &cobra.Command{
 func init() {
 	donateCmd.Flags().StringVar(&poolProvider, "provider", "openai", "Provider (e.g. openai, anthropic)")
 	donateCmd.Flags().StringVar(&poolKey, "key", "", "The actual API key to encrypt and donate")
-	donateCmd.Flags().IntVar(&poolLimit, "limit", 100000, "TPM token limit for this key")
+	donateCmd.Flags().IntVar(&poolLimit, "limit", 100000, "Total tokens other people can use from this key")
 
 	poolStatusCmd.Flags().StringVar(&poolProvider, "provider", "openai", "Provider (e.g. openai, anthropic)")
 

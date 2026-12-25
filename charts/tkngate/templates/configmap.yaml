@@ -9,6 +9,7 @@ data:
     server:
       port: {{ .Values.config.server.port }}
       host: {{ .Values.config.server.host | quote }}
+      allow_anonymous: {{ .Values.config.server.allow_anonymous | default false }}
 
     providers:
       openai:

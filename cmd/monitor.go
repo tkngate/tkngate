@@ -120,7 +120,7 @@ var monitorCmd = &cobra.Command{
 
 			// Render the TUI
 			var content string
-			content += Gold(fmt.Sprintf("■ TKNGATE ENTERPRISE LIVE MONITOR    [ %s ]\n", data.Timestamp.Format("15:04:05")))
+			content += Gold(fmt.Sprintf("■ TKNGATE LIVE MONITOR    [ %s ]\n", data.Timestamp.Format("15:04:05")))
 			content += Forest("--------------------------------------------------------------------------------\n")
 			content += "\n"
 			

@@ -49,6 +49,7 @@ config:
   server:
     port: 7477
     host: "0.0.0.0"   # Listen on all interfaces inside the pod
+    allow_anonymous: false   # true lets any pod that reaches the proxy skip virtual keys
 
   providers:
     openai:

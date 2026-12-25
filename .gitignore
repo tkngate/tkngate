@@ -49,6 +49,8 @@ tkngate~
 
 # Python build artifacts
 dist/
+# The dashboard bundle is embedded in the Go binary, so it has to be in git
+!/internal/api/ui/dist/
 build/
 *.egg-info/
 __pycache__/

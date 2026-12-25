@@ -6,7 +6,7 @@
     <Version>1.0.0</Version>
     <Authors>Tkngate</Authors>
     <Company>Tkngate</Company>
-    <Description>Official .NET middleware SDK for Tkngate. A zero-trust P2P gateway for LLM agents.</Description>
+    <Description>Official .NET middleware SDK for Tkngate. Share AI tokens and block agents that go too far.</Description>
     <PackageProjectUrl>https://tkngate.com</PackageProjectUrl>
     <RepositoryUrl>https://github.com/tkngate/tkngate</RepositoryUrl>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>

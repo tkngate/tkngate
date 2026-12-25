@@ -65,6 +65,9 @@ type WAFConfig struct {
 type ServerConfig struct {
 	Port int    `mapstructure:"port" json:"port"`
 	Host string `mapstructure:"host" json:"host"`
+	// AllowAnonymous lets clients use the proxy without a virtual key. Off by
+	// default: anonymous callers spend the operator's provider credits.
+	AllowAnonymous bool `mapstructure:"allow_anonymous" json:"allow_anonymous"`
 }
 
 type ProviderConfig struct {

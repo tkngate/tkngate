@@ -1,6 +1,7 @@
 server:
   port: 7477
   host: "127.0.0.1"
+  allow_anonymous: false  # true lets clients skip virtual keys and spend your credits
 
 providers:
   openai:

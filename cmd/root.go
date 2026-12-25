@@ -11,10 +11,10 @@ import (
 
 var rootCmd = &cobra.Command{
 	Use:     "tkngate",
-	Short:   "TknGate is a Zero-Trust Kubernetes Sidecar for AI Agent Credentials",
+	Short:   "Share AI tokens and block agents that go too far",
 	Version: "v2.8.1",
-	Long: `TknGate is an enterprise sidecar for LLM APIs.
-It provides zero-trust credential isolation, budget enforcement, and semantic caching in your private VPC.`,
+	Long: `TknGate sits between your AI agents and providers like OpenAI.
+Share spare tokens with other people, and block agents that overspend or break your rules.`,
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
@@ -108,8 +108,8 @@ func init() {
 
 		// ── Info box ──
 		fmt.Println(Gold("┌────────────────────────────────────────────────────────┐"))
-		fmt.Println(Gold("│") + "  The Zero-Trust Sidecar for Enterprise AI Agents       " + Gold("│"))
-		fmt.Println(Gold("│") + "  " + Parch("Isolates API credentials inside your private VPC") + "      " + Gold("│"))
+		fmt.Println(Gold("│") + "  Share AI tokens. Block agents that go too far.        " + Gold("│"))
+		fmt.Println(Gold("│") + "  " + Parch("Runs on your own machine. Free and open source.") + "       " + Gold("│"))
 		fmt.Println(Gold("└────────────────────────────────────────────────────────┘"))
 		fmt.Println()
 
@@ -124,8 +124,8 @@ func init() {
 			"providers (Upstream Health)",
 			"monitor(Live Traffic TUI)",
 			"config (Configure Tkngate)",
-			"pool   (P2P Mesh Pool Status)",
-			"peers  (Global P2P Mesh)",
+			"pool   (Shared Tokens)",
+			"peers  (Connected People)",
 			"demo   (Simulate Live Traffic)",
 			"exit   (Close)",
 		}
@@ -258,7 +258,7 @@ func init() {
 				case "Generate Master Key":
 					generateKeyCmd.Run(generateKeyCmd, []string{})
 				}
-			case "pool   (P2P Mesh Pool Status)":
+			case "pool   (Shared Tokens)":
 				poolOpts := []string{"View Pool Status", "Donate API Key", "Back"}
 				poolAction := createMenu("P2P Token Mesh", poolOpts)
 
@@ -283,7 +283,7 @@ func init() {
 					poolLimit = limit
 					donateCmd.RunE(donateCmd, []string{})
 				}
-			case "peers  (Global P2P Mesh)":
+			case "peers  (Connected People)":
 				listPeersCmd.Run(listPeersCmd, []string{})
 			case "providers (Upstream Health)":
 				providerOpts := []string{"List Providers", "Test All Providers", "Back"}

@@ -19,7 +19,7 @@ var versionCmd = &cobra.Command{
 	Short: "Print the version number of TknGate",
 	Run: func(cmd *cobra.Command, args []string) {
 		fmt.Println()
-		pterm.DefaultHeader.WithFullWidth().WithBackgroundStyle(pterm.NewStyle(pterm.BgYellow)).WithTextStyle(pterm.NewStyle(pterm.FgBlack)).Println("TKNGATE ENTERPRISE")
+		pterm.DefaultHeader.WithFullWidth().WithBackgroundStyle(pterm.NewStyle(pterm.BgYellow)).WithTextStyle(pterm.NewStyle(pterm.FgBlack)).Println("TKNGATE")
 		fmt.Println()
 		
 		tableData := pterm.TableData{
