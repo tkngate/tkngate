@@ -5,15 +5,15 @@ server:
 
 providers:
   openai:
-    api_key: "sk-proj-YOUR_OPENAI_KEY_HERE"
+    api_key: ""   # paste your key here, or add it in the dashboard
     base_url: "https://api.openai.com/v1"
     default_model: "gpt-4o"
   anthropic:
-    api_key: "sk-ant-YOUR_ANTHROPIC_KEY_HERE"
+    api_key: ""
     base_url: "https://api.anthropic.com/v1"
     default_model: "claude-sonnet-4-20250514"
   gemini:
-    api_key: "YOUR_GEMINI_KEY_HERE"
+    api_key: ""
     base_url: "https://generativelanguage.googleapis.com/v1beta/openai"
     default_model: "gemini-1.5-pro"
 
@@ -74,7 +74,10 @@ waf:
     - "\\b4[0-9]{12}(?:[0-9]{3})?\\b"  # Custom regex for Visa credit cards
 
 p2p:
-  enabled: true
+  # Turn on to share tokens with other people or use theirs. When you have no key
+  # of your own for a provider, prompts go to someone who is sharing, and they can
+  # read them.
+  enabled: false
   listen_port: 7479
   bootstrap_peers: []
   enable_relay: true

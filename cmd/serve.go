@@ -29,6 +29,9 @@ import (
 
 var demoMode bool
 
+// StarterConfig is written as tkngate.yaml when "serve" finds no settings file.
+var StarterConfig []byte
+
 var serveCmd = &cobra.Command{
 	Use:   "serve",
 	Short: "Starts the reverse proxy daemon",
@@ -38,6 +41,15 @@ var serveCmd = &cobra.Command{
 
 		// Silent brutalist startup for serve command
 		fmt.Println()
+
+		firstStart := false
+		if !demoMode && !config.FileExists() {
+			if err := os.WriteFile("tkngate.yaml", StarterConfig, 0600); err != nil {
+				pterm.Warning.Println("Could not create tkngate.yaml, using default settings:", err)
+			} else {
+				firstStart = true
+			}
+		}
 
 		spinner, _ := pterm.DefaultSpinner.Start("Loading configuration...")
 		if err := config.LoadConfig(); err != nil {
@@ -54,6 +66,7 @@ var serveCmd = &cobra.Command{
 			// Sandbox the demo server to avoid colliding with the real server
 			config.Cfg.Server.Port = 8477
 			config.Cfg.Telemetry.Port = 8478
+			config.Cfg.Telemetry.Enabled = true // the dashboard is the point of the demo
 			
 			// Disable P2P networking to prevent demo nodes from polluting the global mesh
 			config.Cfg.P2P.Enabled = false
@@ -221,6 +234,10 @@ var serveCmd = &cobra.Command{
 		}
 		fmt.Println()
 		fmt.Println(Gold("■ ENGINE ONLINE. READY FOR REQUESTS."))
+		if firstStart {
+			fmt.Println()
+			pterm.Info.Println("Created tkngate.yaml in this folder. Next: open the dashboard, sign in with your master key and add a provider key.")
+		}
 
 		logging.Logger.Info("proxy engine online", "address", addr)
 

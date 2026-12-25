@@ -1,0 +1,92 @@
+name: Downloads
+
+# Builds ready-to-run files for every version tag and attaches them to a
+# GitHub release. Pull requests that touch the build run the same steps
+# without publishing.
+on:
+  push:
+    tags: ['v*.*.*']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/**'
+      - 'cmd/**'
+      - 'main.go'
+      - 'go.mod'
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-test' }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [windows/amd64, darwin/arm64, darwin/amd64, linux/amd64, linux/arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: bash scripts/build-release.sh "$VERSION" "$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
+      - id: name
+        run: echo "file=$(ls dist/release)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.file }}
+          path: dist/release/*
+          compression-level: 0
+
+  try:
+    name: Try it on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, file: tkngate-windows-x64.zip, binary: tkngate.exe }
+          - { os: macos-latest, file: tkngate-macos-arm64.tar.gz, binary: tkngate }
+          - { os: ubuntu-latest, file: tkngate-linux-x64.tar.gz, binary: tkngate }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+      - run: |
+          mkdir unpacked
+          case "$FILE" in *.zip) unzip -q "$FILE" -d unpacked ;; *) tar -xzf "$FILE" -C unpacked ;; esac
+          bash scripts/smoke-test.sh "unpacked/tkngate/$BINARY"
+        env:
+          FILE: ${{ matrix.file }}
+          BINARY: ${{ matrix.binary }}
+
+  publish:
+    name: Publish
+    if: github.ref_type == 'tag'
+    needs: try
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd files && sha256sum * > checksums.txt)
+          # Release notes: this version's part of the changelog
+          awk -v v="## [$VERSION]" 'index($0, v) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+          gh release create "$VERSION" files/* --title "TknGate $VERSION" --notes-file notes.md --latest --verify-tag

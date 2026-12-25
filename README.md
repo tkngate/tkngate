@@ -23,14 +23,14 @@ It is one Go program that runs on your own machine, and it is free and open sour
 
 ## Share tokens
 
-**To give tokens,** donate a key and choose how many tokens people can use:
+**To give tokens,** set `p2p.enabled: true` in `tkngate.yaml`, then donate a key and choose how many tokens people can use:
 
 ```bash
 ./tkngate pool donate --provider openai --limit 100000
 ./tkngate serve
 ```
 
-**To use shared tokens,** leave that provider's `api_key` empty in `tkngate.yaml` and keep `p2p.enabled: true`. When you have no key of your own, TknGate finds someone who is sharing and sends the request through them.
+**To use shared tokens,** leave that provider's `api_key` empty in `tkngate.yaml` and set `p2p.enabled: true`. When you have no key of your own, TknGate finds someone who is sharing and sends the request through them.
 
 ```bash
 ./tkngate peers list   # who you are connected to
@@ -79,17 +79,34 @@ TknGate also replaces emails, phone numbers, card numbers, API keys and other se
 
 ## Quick start
 
-You need [Go 1.26](https://go.dev/dl/) or newer.
+**1. Download it** for your computer from the [latest release](https://github.com/tkngate/tkngate/releases/latest) and unpack it:
+
+| Computer | File |
+|---|---|
+| Windows | `tkngate-windows-x64.zip` |
+| Mac (M1 or newer) | `tkngate-macos-arm64.tar.gz` |
+| Mac (Intel) | `tkngate-macos-x64.tar.gz` |
+| Linux | `tkngate-linux-x64.tar.gz` or `tkngate-linux-arm64.tar.gz` |
+
+The files aren't signed yet, so your computer may warn you the first time:
+
+- **Windows:** click **More info**, then **Run anyway**.
+- **Mac:** run `xattr -d com.apple.quarantine tkngate` in the folder.
+
+**2. Start it.** Open a terminal in that folder. On Windows, type `.\tkngate` instead of `./tkngate`.
 
 ```bash
-git clone https://github.com/tkngate/tkngate.git
-cd tkngate
-go build -o tkngate
-
-cp tkngate.example.yaml tkngate.yaml     # add your provider keys here
-./tkngate generate-master-key            # saved to .env, keep it safe
-./tkngate auth generate --name "my-agent" --limit 10
 ./tkngate serve
+```
+
+The first start makes a master key, which you use to sign in, and a settings file called `tkngate.yaml`.
+
+**3. Add a provider key.** Open `http://localhost:7478`, sign in with the master key and paste your key under **Providers**.
+
+**4. Make a key for your agent** in a second terminal in the same folder:
+
+```bash
+./tkngate auth generate --name "my-agent" --limit 10
 ```
 
 Now point your agent at TknGate and use the virtual key you just made:
@@ -105,8 +122,6 @@ client = OpenAI(
 
 For another provider, change `openai` in the URL to `anthropic`, `deepseek`, `mistral`, `kimi`, `groq`, `ollama` or `gemini`. There are also small helper libraries for Node.js, Python, Go, Java, Ruby, C#, Rust and PHP: see [docs/sdk.md](./docs/sdk.md).
 
-The dashboard is at `http://localhost:7478`. Sign in with your master key.
-
 To look around with made-up data first, run `./tkngate serve --demo` and open `http://localhost:8478`.
 
 ## Also included
@@ -116,6 +131,16 @@ To look around with made-up data first, run `./tkngate serve --demo` and open `h
 - **Shadow mode:** copy some requests to a second model to compare answers.
 - **Code trimming:** cut comments and function bodies out of long prompts to save tokens.
 - **Prometheus metrics** at `http://localhost:7478/metrics`.
+
+## Build it yourself
+
+You need [Go 1.26](https://go.dev/dl/) or newer.
+
+```bash
+git clone https://github.com/tkngate/tkngate.git
+cd tkngate
+go build -o tkngate
+```
 
 ## Run it with Docker or Kubernetes
 
