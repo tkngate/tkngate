@@ -10,8 +10,8 @@ import (
 // These variables are injected at build time using -ldflags
 var (
 	// Version is the current version of tkngate
-	Version   = "v2.8.1"
-	BuildDate = "2026-07-21"
+	Version   = "v2.9.0"
+	BuildDate = "not set"
 )
 
 var versionCmd = &cobra.Command{

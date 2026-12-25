@@ -4,6 +4,15 @@ People running TknGate can share AI tokens with each other directly. There is no
 
 ## Give tokens
 
+Turn sharing on in `tkngate.yaml` first:
+
+```yaml
+p2p:
+  enabled: true
+```
+
+Then donate a key and start:
+
 ```bash
 tkngate pool donate --provider openai --limit 100000
 tkngate serve
@@ -21,7 +30,7 @@ Your own requests to that provider use donated keys too, so they count towards t
 
 ## Use shared tokens
 
-In `tkngate.yaml`, leave the provider's key empty and keep sharing on:
+In `tkngate.yaml`, leave the provider's key empty and turn sharing on:
 
 ```yaml
 providers:

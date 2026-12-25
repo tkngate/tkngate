@@ -12,7 +12,7 @@ import (
 var rootCmd = &cobra.Command{
 	Use:     "tkngate",
 	Short:   "Share AI tokens and block agents that go too far",
-	Version: "v2.8.1",
+	Version: Version,
 	Long: `TknGate sits between your AI agents and providers like OpenAI.
 Share spare tokens with other people, and block agents that overspend or break your rules.`,
 }
@@ -20,6 +20,8 @@ Share spare tokens with other people, and block agents that overspend or break y
 // Execute adds all child commands to the root command and sets flags appropriately.
 // This is called by main.main(). It only needs to happen once to the rootCmd.
 func Execute() {
+	// Allow starting with a double-click on Windows: it opens the menu
+	cobra.MousetrapHelpText = ""
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Println(err)
 		os.Exit(1)

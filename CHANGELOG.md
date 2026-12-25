@@ -5,7 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v2.9.0] - Ready-to-Run Downloads
+
+### Added
+- **Downloads for Windows, macOS and Linux.** No need to install Go or build anything.
+- **Works from just the program file.** The first start creates `tkngate.yaml`, and the dashboard is on. On Windows you can double-click it.
+
+### Fixed
+- **Requests to OpenAI, Anthropic and Gemini failed with the example settings,** because `/v1` was added to the address twice.
 
 ### Security
 - **Virtual keys are now required.** Requests without one get `401` instead of being forwarded with the operator's provider key. Set `server.allow_anonymous: true` to restore the old behaviour.
@@ -16,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Virtual keys and session names are no longer forwarded to upstream providers.
 
 ### Changed
+- **New settings files have token sharing off.** Turn it on with `p2p.enabled: true`, so prompts never go to other people by surprise.
 - **Token sharing counts replies.** Donation limits now cover the reply as well as the prompt, are measured by the donor instead of trusting the borrower, and work without setting `base_url`.
 - **Donors check shared prompts** against their own blocklist before spending tokens.
 - The dashboard no longer shows a made-up number of connected peers outside demo mode.

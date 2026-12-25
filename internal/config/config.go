@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/fsnotify/fsnotify"
@@ -153,13 +154,31 @@ type CloudConfig struct {
 
 var Cfg Config
 
+// configDirs are searched in order for tkngate.yaml.
+var configDirs = []string{".", "/etc/tkngate/", "$HOME/.tkngate"}
+
+// FileExists reports whether there is a settings file for LoadConfig to read.
+func FileExists() bool {
+	home, _ := os.UserHomeDir()
+	for _, dir := range configDirs {
+		dir = strings.Replace(dir, "$HOME", home, 1)
+		for _, ext := range viper.SupportedExts {
+			if info, err := os.Stat(filepath.Join(dir, "tkngate."+ext)); err == nil && !info.IsDir() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // LoadConfig reads configuration from file or environment variables.
 func LoadConfig() error {
+	// No SetConfigType here: with it, viper also accepts a file called "tkngate"
+	// without an extension, which is the program itself on macOS and Linux.
 	viper.SetConfigName("tkngate")
-	viper.SetConfigType("yaml")
-	viper.AddConfigPath(".")
-	viper.AddConfigPath("/etc/tkngate/")
-	viper.AddConfigPath("$HOME/.tkngate")
+	for _, dir := range configDirs {
+		viper.AddConfigPath(dir)
+	}
 
 	viper.SetEnvPrefix("tkngate")
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))

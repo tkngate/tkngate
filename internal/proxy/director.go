@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"tkngate/internal/config"
 )
+
+// hasVersion matches a version segment in a base URL path: /v1, /v1beta/openai
+var hasVersion = regexp.MustCompile(`/v\d+[a-z0-9]*(/|$)`)
 
 func getDefaultBaseURL(provider string) string {
 	switch provider {
@@ -81,6 +85,11 @@ func Director(req *http.Request) {
 	hostPath := strings.SplitN(baseURL, "/", 2)
 	req.URL.Host = hostPath[0]
 	if len(hostPath) > 1 {
+		// Agents send /v1/... and many base URLs already end in a version, such as
+		// https://api.openai.com/v1. Don't repeat it.
+		if hasVersion.MatchString("/" + hostPath[1]) {
+			newPath = strings.TrimPrefix(newPath, "/v1")
+		}
 		req.URL.Path = "/" + hostPath[1] + newPath
 	} else {
 		req.URL.Path = newPath
